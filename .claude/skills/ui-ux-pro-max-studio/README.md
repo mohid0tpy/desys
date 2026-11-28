@@ -1,22 +1,31 @@
-# UI/UX Pro Max Studio
+# desys: UI/UX Pro Max Studio
 
-A visual, editable view of a `ui-ux-pro-max` design system. It shows the palette
-(with contrast checks), typography, components, spacing, motion and the three
-design dials, and writes every edit back into the project as design tokens.
+`desys` (short for **de**sign **sys**tem) is a fork of
+[ui-ux-pro-max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) that adds a
+visual, editable view of the design system. It shows the palette (with contrast
+checks), typography, components, spacing, motion and the three design dials, and
+writes every edit back into the project as design tokens.
 
 ![Studio](../../../screenshots/studio.jpg)
 
 ## Install
 
-With the plugin (recommended), the studio skill and its SessionStart hook come
-with `ui-ux-pro-max`:
+The plugin brings every ui-ux-pro-max skill, the studio skill, its commands and its
+SessionStart hook:
 
 ```
-/plugin marketplace add <owner>/ui-ux-pro-max-skill
-/plugin install ui-ux-pro-max@ui-ux-pro-max-skill
+/plugin marketplace add <owner>/desys
+/plugin install desys@desys
 ```
 
-As bare skills, copy both `ui-ux-pro-max` and `ui-ux-pro-max-studio` into
+## Commands
+
+| Command | What it does |
+|---------|--------------|
+| `/desys:studio [keywords] [--rtl] [--css-out PATH]` | Open the studio for the current project |
+| `/desys:sync [change in words]` | Apply a change (e.g. "primary darker, density 8") and regenerate the files |
+
+Without the plugin (no commands or hook), copy both `ui-ux-pro-max` and `ui-ux-pro-max-studio` into
 `~/.claude/skills/` (or a project's `.claude/skills/`), side by side.
 
 Needs Python 3. No other dependencies.

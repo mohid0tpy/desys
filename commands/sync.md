@@ -6,7 +6,7 @@ argument-hint: "[optional change in words, e.g. primary darker, density 8]"
 Sync this project's design system from `design-system/<slug>/studio.json`. Requested change: $ARGUMENTS
 
 1. Find `design-system/*/studio.json` under the project root. If there is none, say so and
-   suggest `/ui-ux-pro-max:studio`.
+   suggest `/desys:studio`.
 2. If a change was given, apply it to `studio.json` only: `dials.variance|motion|density` (1-10),
    `overrides.colors.<role>` as 6-digit hex (roles such as `primary`, `on_primary`, `background`),
    `overrides.typography.heading|body`, `overrides.radius` like `"12px"`. Keep every
