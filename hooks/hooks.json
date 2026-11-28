@@ -1,0 +1,17 @@
+{
+  "description": "ui-ux-pro-max-studio: give every session the design-system token rules when the project has design-system/*/studio.json",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/.claude/skills/ui-ux-pro-max-studio/scripts/agent_rules.py\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
