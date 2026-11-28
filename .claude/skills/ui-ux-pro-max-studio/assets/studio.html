@@ -1,0 +1,580 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design Studio</title>
+<link id="gfonts" rel="stylesheet" href="">
+<style id="tokens"></style>
+<style>
+  /* ---------- studio chrome (fixed, neutral; never uses project tokens) ---------- */
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color: #1c1f24; background: #eef0f3; }
+  .app { display: grid; grid-template-columns: 340px 1fr; height: 100vh; }
+  aside { background: #fff; border-inline-end: 1px solid #dde1e6; overflow-y: auto; padding: 16px; }
+  main { overflow-y: auto; }
+  h1.studio { font-size: 15px; margin: 0 0 2px; }
+  .sub { color: #69707a; font-size: 12px; word-break: break-all; }
+  .group { border-top: 1px solid #eceef1; padding-top: 14px; margin-top: 14px; }
+  .group > h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #69707a; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
+  .group > h2 button { text-transform: none; letter-spacing: 0; }
+  label.f { display: block; font-size: 12px; color: #474d55; margin: 8px 0 4px; }
+  input[type=text], select { width: 100%; padding: 7px 8px; border: 1px solid #cfd4da; border-radius: 6px; font: inherit; background: #fff; }
+  button.s { font: inherit; font-size: 12px; padding: 6px 10px; border-radius: 6px; border: 1px solid #cfd4da; background: #f6f7f9; cursor: pointer; }
+  button.s:hover { background: #eceef1; }
+  button.s.primary { background: #1c1f24; color: #fff; border-color: #1c1f24; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .dial { margin-bottom: 14px; }
+  .dial .top { display: flex; justify-content: space-between; font-size: 12px; }
+  .dial .top b { font-variant-numeric: tabular-nums; }
+  .dial .tier { color: #69707a; font-size: 12px; }
+  .dial input[type=range] { width: 100%; }
+  .ticks { display: flex; justify-content: space-between; font-size: 10px; color: #9aa0a8; }
+  .crow { display: grid; grid-template-columns: 28px 1fr 78px 20px; gap: 6px; align-items: center; margin: 4px 0; font-size: 12px; }
+  .crow input[type=color] { width: 28px; height: 24px; border: 1px solid #cfd4da; border-radius: 4px; padding: 0; background: none; cursor: pointer; }
+  .crow input[type=text] { padding: 3px 5px; font-family: ui-monospace, monospace; font-size: 11px; }
+  .crow .reset { border: 0; background: none; color: #9aa0a8; cursor: pointer; padding: 0; visibility: hidden; }
+  .crow.changed .reset { visibility: visible; }
+  .crow.changed span { font-weight: 600; }
+  .status { position: sticky; bottom: -16px; background: #fff; margin: 14px -16px -16px; padding: 10px 16px; border-top: 1px solid #eceef1; font-size: 12px; color: #474d55; }
+  .status .ok { color: #137333; } .status .err { color: #b3261e; }
+  details.files { margin-top: 6px; } details.files code { display: block; font-size: 11px; color: #69707a; word-break: break-all; }
+  .seg { display: inline-flex; border: 1px solid #cfd4da; border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: #fff; padding: 5px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+  .seg button.on { background: #1c1f24; color: #fff; }
+
+  /* ---------- preview canvas: everything here reads project tokens ---------- */
+  .canvas { background: var(--color-background); color: var(--color-foreground); font-family: var(--font-body); min-height: 100%; padding: var(--space-2xl) var(--space-xl); }
+  .canvas section { max-width: 1040px; margin: 0 auto var(--space-3xl); }
+  .canvas .eyebrow { font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--color-muted-foreground); margin: 0 0 var(--space-md); display: flex; justify-content: space-between; gap: 12px; }
+  .canvas h1, .canvas h2, .canvas h3 { font-family: var(--font-heading); margin: 0; }
+  .meta { font-family: ui-monospace, monospace; font-size: 11px; color: var(--color-muted-foreground); }
+
+  .style-card { background: var(--color-card); color: var(--color-card-foreground); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-lg); display: grid; grid-template-columns: 1.2fr 1fr; gap: var(--space-lg); }
+  .style-card h2 { font-size: 28px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--space-sm); }
+  .chip { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--color-muted); color: var(--color-muted-foreground); }
+  .kv { font-size: 13px; margin: 0 0 var(--space-sm); } .kv b { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted-foreground); font-weight: 600; }
+
+  .palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-md); }
+  .sw { border-radius: var(--radius-md); overflow: hidden; border: 1px solid var(--color-border); background: var(--color-card); cursor: pointer; transition: transform var(--motion-duration-fast) var(--motion-ease); }
+  .sw:hover { transform: translateY(-2px); }
+  .sw .chipc { height: 84px; display: flex; align-items: flex-end; justify-content: space-between; padding: 8px 10px; font-size: 12px; font-weight: 600; }
+  .sw .info { padding: 8px 10px; font-size: 12px; color: var(--color-card-foreground); }
+  .sw .info code { color: var(--color-muted-foreground); font-size: 11px; }
+  .cr { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 4px; background: rgba(0,0,0,.18); color: inherit; }
+  .cr.fail { background: #b3261e; color: #fff; }
+  .pairs { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--space-sm); margin-top: var(--space-md); }
+  .pair { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: var(--radius-md); font-size: 13px; border: 1px solid var(--color-border); }
+
+  .type-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-lg); }
+  .spec { background: var(--color-card); color: var(--color-card-foreground); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-lg); }
+  .spec .big { font-size: 56px; line-height: 1.05; }
+  .scale p { margin: 6px 0; display: flex; align-items: baseline; gap: 14px; }
+  .scale span.m { width: 44px; flex: none; }
+
+  .space-row { display: grid; grid-template-columns: 50px 60px 1fr; align-items: center; gap: 12px; margin: 6px 0; font-size: 12px; }
+  .space-row .bar { height: 14px; background: var(--color-primary); border-radius: 3px; opacity: .85; }
+
+  .motion-demo { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-md); }
+  .mtrack { background: var(--color-muted); border-radius: var(--radius-md); padding: 14px; }
+  .mtrack .lane { position: relative; height: 34px; }
+  .mtrack .dot { position: absolute; inset-inline-start: 0; top: 2px; width: 30px; height: 30px; border-radius: 50%; background: var(--color-accent); }
+  .mtrack.go .dot { inset-inline-start: calc(100% - 30px); }
+  .mtrack.fast .dot { transition: inset-inline-start var(--motion-duration-fast) var(--motion-ease); }
+  .mtrack.base .dot { transition: inset-inline-start var(--motion-duration-base) var(--motion-ease); }
+  .mtrack.slow .dot { transition: inset-inline-start var(--motion-duration-slow) var(--motion-ease); }
+  pre.snip { background: var(--color-card); color: var(--color-card-foreground); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-md); font-size: 12px; white-space: pre-wrap; margin: var(--space-md) 0 0; }
+
+  /* components */
+  .comp-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-lg); }
+  .panel { background: var(--color-card); color: var(--color-card-foreground); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-lg); }
+  .panel > .meta { margin-bottom: var(--space-md); display: block; }
+  .btns { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
+  .btn { font-family: var(--font-body); font-weight: 600; font-size: 14px; border: 1px solid transparent; border-radius: var(--radius-md); padding: calc(var(--space-sm) + 2px) var(--space-md); min-height: 44px; cursor: pointer; transition: transform var(--motion-duration-fast) var(--motion-ease), filter var(--motion-duration-fast) var(--motion-ease), box-shadow var(--motion-duration-fast) var(--motion-ease); }
+  .btn:hover { filter: brightness(1.07); transform: translateY(-1px); }
+  .btn:active { transform: translateY(0) scale(.98); }
+  .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--color-ring); }
+  .btn.primary { background: var(--color-primary); color: var(--color-on-primary); }
+  .btn.secondary { background: var(--color-secondary); color: var(--color-on-secondary); }
+  .btn.accent { background: var(--color-accent); color: var(--color-on-accent); }
+  .btn.destructive { background: var(--color-destructive); color: var(--color-on-destructive); }
+  .btn.outline { background: transparent; color: var(--color-foreground); border-color: var(--color-border); }
+  .btn.ghost { background: transparent; color: var(--color-primary); }
+  .btn[disabled] { opacity: .45; cursor: not-allowed; transform: none; }
+  .field { margin-bottom: var(--space-md); }
+  .field label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .field input { width: 100%; font: inherit; padding: var(--space-sm) var(--space-md); min-height: 44px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-background); color: var(--color-foreground); transition: box-shadow var(--motion-duration-fast) var(--motion-ease); }
+  .field input:focus { outline: none; box-shadow: 0 0 0 3px var(--color-ring); }
+  .field.err input { border-color: var(--color-destructive); }
+  .field .help { font-size: 12px; color: var(--color-muted-foreground); margin-top: 4px; }
+  .field.err .help { color: var(--color-destructive); }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; }
+  .badge { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+  .alert { border-radius: var(--radius-md); padding: var(--space-md); border: 1px solid var(--color-border); background: var(--color-muted); color: var(--color-foreground); display: flex; gap: 10px; margin-top: var(--space-md); font-size: 14px; }
+  .alert.danger { border-color: var(--color-destructive); }
+  .alert .ic { width: 20px; height: 20px; border-radius: 50%; background: var(--color-primary); flex: none; }
+  .alert.danger .ic { background: var(--color-destructive); }
+  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--color-border); }
+  .tab { padding: var(--space-sm) var(--space-md); font-size: 14px; border: 0; background: none; color: var(--color-muted-foreground); font: inherit; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color var(--motion-duration-fast) var(--motion-ease), border-color var(--motion-duration-fast) var(--motion-ease); }
+  .tab.on { color: var(--color-foreground); border-bottom-color: var(--color-primary); font-weight: 600; }
+  .toggle { display: inline-flex; align-items: center; gap: 10px; cursor: pointer; font-size: 14px; margin-top: var(--space-md); }
+  .toggle .tr { width: 44px; height: 26px; border-radius: 999px; background: var(--color-border); position: relative; transition: background var(--motion-duration-base) var(--motion-ease); }
+  .toggle .tr::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); transition: inset-inline-start var(--motion-duration-base) var(--motion-ease); }
+  .toggle.on .tr { background: var(--color-primary); }
+  .toggle.on .tr::after { inset-inline-start: 21px; }
+  .progress { height: 8px; border-radius: 999px; background: var(--color-muted); overflow: hidden; margin-top: var(--space-md); }
+  .progress > i { display: block; height: 100%; width: 62%; background: var(--color-accent); border-radius: inherit; }
+  .card-demo { border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden; background: var(--color-card); }
+  .card-demo .media { height: 110px; background: linear-gradient(135deg, var(--color-primary), var(--color-secondary)); }
+  .card-demo .body { padding: var(--space-md); }
+  .card-demo h3 { font-size: 18px; margin-bottom: 4px; }
+  .card-demo p { margin: 0 0 var(--space-md); font-size: 14px; color: var(--color-muted-foreground); }
+
+  /* layout sample driven by --dial-variance (switched by JS tier) */
+  .layout { display: grid; gap: var(--space-md); }
+  .layout .blk { background: var(--color-card); border: 1px solid var(--color-border); border-radius: var(--radius-md); padding: var(--space-md); min-height: 90px; font-size: 13px; color: var(--color-muted-foreground); }
+  .layout .blk.hero { background: var(--color-primary); color: var(--color-on-primary); border-color: transparent; }
+  .layout .blk.hero h3 { font-size: 26px; }
+  .layout.v-low { grid-template-columns: 1fr; max-width: 640px; margin: 0 auto; text-align: center; }
+  .layout.v-low .grp { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-md); }
+  .layout.v-mid { grid-template-columns: 1fr 1fr; }
+  .layout.v-mid .hero { grid-column: 1 / -1; }
+  .layout.v-mid .grp { display: contents; }
+  .layout.v-high { grid-template-columns: 2fr 1fr 1fr; grid-auto-rows: minmax(90px, auto); }
+  .layout.v-high .hero { grid-row: span 2; transform: rotate(-1deg); }
+  .layout.v-high .grp { display: contents; }
+  .layout.v-high .blk:nth-child(3) { grid-column: span 2; }
+
+  @media (max-width: 900px) { .app { grid-template-columns: 1fr; height: auto; } .comp-grid, .type-grid, .style-card { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h1 class="studio">Design Studio</h1>
+    <div class="sub" id="projLine"></div>
+
+    <div class="group">
+      <h2>Product</h2>
+      <label class="f" for="query">Keywords that drive the recommendation</label>
+      <input type="text" id="query">
+      <div class="row" style="margin-top:8px; justify-content: space-between">
+        <div class="seg" id="dirSeg" role="group" aria-label="Text direction"><button data-dir="ltr">LTR</button><button data-dir="rtl">RTL</button></div>
+        <button class="s" id="regen">Regenerate</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <h2>Design dials</h2>
+      <div id="dials"></div>
+    </div>
+
+    <div class="group">
+      <h2>Colors <button class="s" id="resetColors">Reset all</button></h2>
+      <div id="colors"></div>
+    </div>
+
+    <div class="group">
+      <h2>Typography <button class="s" id="resetType">Reset</button></h2>
+      <label class="f" for="pairing">Font pairing</label>
+      <select id="pairing"><option value="">— keep current —</option></select>
+      <label class="f" for="fHeading">Heading font</label>
+      <input type="text" id="fHeading" list="families">
+      <label class="f" for="fBody">Body font</label>
+      <input type="text" id="fBody" list="families">
+      <datalist id="families"></datalist>
+    </div>
+
+    <div class="group">
+      <h2>Shape</h2>
+      <label class="f" for="radius">Corner radius <b id="radiusVal"></b></label>
+      <input type="range" id="radius" min="0" max="28" step="1" style="width:100%">
+    </div>
+
+    <div class="status" id="status">Loading…</div>
+  </aside>
+
+  <main>
+    <div class="canvas" id="canvas">
+      <section>
+        <p class="eyebrow"><span>Design system</span><span id="catLine"></span></p>
+        <div class="style-card">
+          <div>
+            <div class="meta" id="styleType"></div>
+            <h2 id="styleName"></h2>
+            <p class="kv" style="margin-top:12px"><b>Effects</b><span id="effects"></span></p>
+            <div class="chips" id="keywords"></div>
+          </div>
+          <div>
+            <p class="kv"><b>Page pattern</b><span id="pattern"></span></p>
+            <p class="kv"><b>Best for</b><span id="bestFor"></span></p>
+            <p class="kv"><b>Avoid</b><span id="anti"></span></p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <p class="eyebrow"><span>Color palette</span><span>click a swatch to edit</span></p>
+        <div class="palette" id="palette"></div>
+        <div class="pairs" id="pairs"></div>
+      </section>
+
+      <section>
+        <p class="eyebrow"><span>Typography</span><span id="typeMood"></span></p>
+        <div class="type-grid">
+          <div class="spec">
+            <div class="meta" id="hName"></div>
+            <h1 class="big">Aa Bb Cc</h1>
+            <h2 style="font-size:24px; margin-top:12px">The quick brown fox jumps</h2>
+          </div>
+          <div class="spec scale">
+            <div class="meta" id="bName"></div>
+            <p><span class="meta m">32</span><span style="font-family:var(--font-heading); font-size:32px">Heading</span></p>
+            <p><span class="meta m">20</span><span style="font-size:20px">Subheading text</span></p>
+            <p><span class="meta m">16</span><span style="font-size:16px">Body copy reads at 16px with 1.5 line height for comfort.</span></p>
+            <p><span class="meta m">13</span><span style="font-size:13px; color:var(--color-muted-foreground)">Caption and helper text</span></p>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <p class="eyebrow"><span>Components</span><span>hover, focus and click them</span></p>
+        <div class="comp-grid">
+          <div class="panel">
+            <span class="meta">Buttons</span>
+            <div class="btns">
+              <button class="btn primary">Primary</button>
+              <button class="btn secondary">Secondary</button>
+              <button class="btn accent">Call to action</button>
+              <button class="btn destructive">Delete</button>
+              <button class="btn outline">Outline</button>
+              <button class="btn ghost">Ghost</button>
+              <button class="btn primary" disabled>Disabled</button>
+            </div>
+            <div class="badges" style="margin-top:var(--space-md)">
+              <span class="badge" style="background:var(--color-primary);color:var(--color-on-primary)">New</span>
+              <span class="badge" style="background:var(--color-accent);color:var(--color-on-accent)">Featured</span>
+              <span class="badge" style="background:var(--color-muted);color:var(--color-muted-foreground)">Draft</span>
+              <span class="badge" style="background:var(--color-destructive);color:var(--color-on-destructive)">Overdue</span>
+            </div>
+            <div class="progress" aria-label="Progress 62%"><i></i></div>
+            <div class="toggle on" id="toggle" role="switch" aria-checked="true" tabindex="0"><span class="tr"></span><span>Notifications</span></div>
+          </div>
+          <div class="panel">
+            <span class="meta">Form</span>
+            <div class="field"><label for="d1">Email</label><input id="d1" type="text" placeholder="name@example.com"><div class="help">We never share it.</div></div>
+            <div class="field err"><label for="d2">Password</label><input id="d2" type="text" value="123"><div class="help">Use at least 8 characters.</div></div>
+            <button class="btn primary" style="width:100%">Sign in</button>
+          </div>
+          <div class="panel">
+            <span class="meta">Navigation &amp; feedback</span>
+            <div class="tabs" id="tabs"><button class="tab on">Overview</button><button class="tab">Lessons</button><button class="tab">Progress</button></div>
+            <div class="alert"><span class="ic"></span><div><b>Saved.</b> Your changes are live.</div></div>
+            <div class="alert danger"><span class="ic"></span><div><b>Couldn’t connect.</b> Check your network and try again.</div></div>
+          </div>
+          <div class="panel">
+            <span class="meta">Card</span>
+            <div class="card-demo"><div class="media"></div><div class="body"><h3>Card title</h3><p>Short supporting text that explains what this card is about.</p><button class="btn accent">Open</button></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <p class="eyebrow"><span>Layout · variance</span><span id="varLabel"></span></p>
+        <div class="layout" id="layout">
+          <div class="blk hero"><h3>Hero headline</h3><p>Supporting line</p></div>
+          <div class="grp"><div class="blk">Feature one</div><div class="blk">Feature two</div><div class="blk">Feature three</div></div>
+        </div>
+      </section>
+
+      <section>
+        <p class="eyebrow"><span>Spacing · density</span><span id="denLabel"></span></p>
+        <div id="spacing"></div>
+      </section>
+
+      <section>
+        <p class="eyebrow"><span>Motion</span><span id="motLabel"></span></p>
+        <div class="motion-demo">
+          <div class="mtrack fast"><div class="meta">fast · <span data-v="--motion-duration-fast"></span></div><div class="lane"><div class="dot"></div></div></div>
+          <div class="mtrack base"><div class="meta">base · <span data-v="--motion-duration-base"></span></div><div class="lane"><div class="dot"></div></div></div>
+          <div class="mtrack slow"><div class="meta">slow · <span data-v="--motion-duration-slow"></span></div><div class="lane"><div class="dot"></div></div></div>
+        </div>
+        <div class="row" style="margin-top:var(--space-md)"><button class="btn outline" id="playMotion">Play</button><span class="meta" data-v="--motion-ease"></span></div>
+        <pre class="snip" id="snippet"></pre>
+      </section>
+    </div>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  let data = null;        // last payload from the server
+  let state = null;       // editable state
+  let saveTimer = null, previewTimer = null, saving = false, lastVersion = 0;
+
+  const DIAL_INFO = {
+    variance: { name: "Design variance", ends: ["Centered", "Bold"] },
+    motion:   { name: "Motion intensity", ends: ["Subtle", "Complex"] },
+    density:  { name: "Visual density", ends: ["Spacious", "Dense"] },
+  };
+
+  // ---------- color helpers ----------
+  function lum(hex) {
+    const c = hex.replace("#", "").match(/../g).map((h) => parseInt(h, 16) / 255)
+      .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+  function contrast(a, b) {
+    if (!/^#[0-9a-f]{6}$/i.test(a || "") || !/^#[0-9a-f]{6}$/i.test(b || "")) return null;
+    const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (l1 + 0.05) / (l2 + 0.05);
+  }
+  const PAIRS = [
+    ["primary", "on_primary"], ["secondary", "on_secondary"], ["accent", "on_accent"],
+    ["destructive", "on_destructive"], ["background", "foreground"], ["card", "card_foreground"],
+    ["muted", "muted_foreground"],
+  ];
+  const ON_FOR = Object.fromEntries(PAIRS.flatMap(([a, b]) => [[a, b], [b, a]]));
+
+  // ---------- rendering ----------
+  function colors() { return data.design_system.colors; }
+
+  function renderDials() {
+    const box = $("#dials"); box.innerHTML = "";
+    for (const name of ["variance", "motion", "density"]) {
+      const v = state.dials[name];
+      const tier = data.dial_tiers[name].find((t) => v >= t.lo && v <= t.hi);
+      const el = document.createElement("div"); el.className = "dial";
+      el.innerHTML = `<div class="top"><label for="dial-${name}">${DIAL_INFO[name].name}</label><b>${v}</b></div>
+        <input type="range" id="dial-${name}" min="1" max="10" step="1" value="${v}">
+        <div class="ticks"><span>${DIAL_INFO[name].ends[0]}</span><span class="tier">${tier ? tier.label : ""}</span><span>${DIAL_INFO[name].ends[1]}</span></div>`;
+      el.querySelector("input").addEventListener("input", (e) => {
+        state.dials[name] = +e.target.value;
+        el.querySelector("b").textContent = e.target.value;
+        const t = data.dial_tiers[name].find((t) => +e.target.value >= t.lo && +e.target.value <= t.hi);
+        el.querySelector(".tier").textContent = t ? t.label : "";
+        schedulePreview(true);
+      });
+      box.appendChild(el);
+    }
+  }
+
+  function renderColorControls() {
+    const box = $("#colors"); box.innerHTML = "";
+    for (const role of data.color_roles) {
+      const val = colors()[role.key] || "#000000";
+      const changed = role.key in state.overrides.colors;
+      const row = document.createElement("div");
+      row.className = "crow" + (changed ? " changed" : "");
+      row.innerHTML = `<input type="color" value="${val}" aria-label="${role.label}"><span>${role.label}</span>
+        <input type="text" value="${val}" maxlength="7" aria-label="${role.label} hex"><button class="reset" title="Back to generated">↺</button>`;
+      const [picker, , hex, reset] = row.children;
+      const apply = (v) => {
+        if (!/^#[0-9a-f]{6}$/i.test(v)) return;
+        v = v.toUpperCase();
+        if (v === (data.generated.colors[role.key] || "").toUpperCase()) delete state.overrides.colors[role.key];
+        else state.overrides.colors[role.key] = v;
+        colors()[role.key] = v;
+        picker.value = v; hex.value = v;
+        row.classList.toggle("changed", role.key in state.overrides.colors);
+        applyTokensLocally(); renderPalette(); scheduleSave();
+      };
+      picker.addEventListener("input", (e) => apply(e.target.value));
+      hex.addEventListener("change", (e) => apply(e.target.value.trim()));
+      reset.addEventListener("click", () => apply(data.generated.colors[role.key]));
+      row.dataset.key = role.key;
+      box.appendChild(row);
+    }
+  }
+
+  function renderPalette() {
+    const pal = $("#palette"); pal.innerHTML = "";
+    for (const role of data.color_roles) {
+      const v = colors()[role.key]; if (!v) continue;
+      const onKey = ON_FOR[role.key];
+      const on = onKey ? colors()[onKey] : (lum(v) > 0.4 ? "#000000" : "#FFFFFF");
+      const ratio = onKey ? contrast(v, on) : null;
+      const sw = document.createElement("div"); sw.className = "sw";
+      sw.innerHTML = `<div class="chipc" style="background:${v};color:${on}"><span>Aa</span>${ratio ? `<span class="cr ${ratio < 4.5 ? "fail" : ""}">${ratio.toFixed(1)}</span>` : ""}</div>
+        <div class="info">${role.label}<br><code>${v} · ${role.var}</code></div>`;
+      sw.addEventListener("click", () => {
+        const row = document.querySelector(`.crow[data-key="${role.key}"]`);
+        row.scrollIntoView({ block: "center", behavior: "smooth" });
+        row.querySelector("input[type=color]").click();
+      });
+      pal.appendChild(sw);
+    }
+    const pairs = $("#pairs"); pairs.innerHTML = "";
+    for (const [bg, fg] of PAIRS) {
+      const r = contrast(colors()[bg], colors()[fg]); if (!r) continue;
+      const grade = r >= 7 ? "AAA" : r >= 4.5 ? "AA" : r >= 3 ? "AA large" : "Fail";
+      const p = document.createElement("div"); p.className = "pair";
+      p.style.background = colors()[bg]; p.style.color = colors()[fg];
+      p.innerHTML = `<span>${fg.replace(/_/g, " ")} on ${bg}</span><span class="cr ${r < 4.5 ? "fail" : ""}">${r.toFixed(2)} ${grade}</span>`;
+      pairs.appendChild(p);
+    }
+  }
+
+  function renderInfo() {
+    const ds = data.design_system, st = ds.style || {}, ty = ds.typography || {};
+    $("#projLine").textContent = data.paths.dir;
+    $("#catLine").textContent = `${ds.category || ""} · ${ds.color_mode || ""} mode`;
+    $("#styleType").textContent = st.type || "";
+    $("#styleName").textContent = st.name || "—";
+    $("#effects").textContent = ds.key_effects || st.effects || "";
+    $("#keywords").innerHTML = (st.keywords || "").split(",").filter(Boolean).slice(0, 8)
+      .map((k) => `<span class="chip">${esc(k.trim())}</span>`).join("");
+    $("#pattern").textContent = (ds.pattern || {}).name ? `${ds.pattern.name} — ${ds.pattern.sections || ""}` : "";
+    $("#bestFor").textContent = st.best_for || "";
+    $("#anti").textContent = ds.anti_patterns || "";
+    $("#hName").textContent = `Heading · ${ty.heading || ""}`;
+    $("#bName").textContent = `Body · ${ty.body || ""}`;
+    $("#typeMood").textContent = ty.mood || "";
+    $("#fHeading").value = ty.heading || ""; $("#fBody").value = ty.body || "";
+    const d = ds.dials || {};
+    $("#varLabel").textContent = `${state.dials.variance} · ${d.variance_label || ""}`;
+    $("#denLabel").textContent = `${state.dials.density} · ${d.density_label || ""}`;
+    $("#motLabel").textContent = `${state.dials.motion} · ${d.motion_label || ""}`;
+    const v = state.dials.variance;
+    $("#layout").className = "layout " + (v <= 3 ? "v-low" : v <= 7 ? "v-mid" : "v-high");
+    const sp = ds.spacing_scale || {};
+    $("#spacing").innerHTML = Object.entries(sp).map(([k, px]) =>
+      `<div class="space-row"><span class="meta">--space-${k}</span><span class="meta">${px}</span><div class="bar" style="width:${parseInt(px) * 4}px"></div></div>`).join("");
+    const sn = ds.motion_snippet || {};
+    $("#snippet").textContent = sn["GSAP Snippet"]
+      ? `// ${sn.Category || ""} · ${sn["Intensity Tier"] || ""} · ${sn.Duration || ""} · ${sn.Easing || ""}\n${sn["GSAP Snippet"]}\n\n// Do: ${sn.Do || ""}\n// Don't: ${sn["Don't"] || ""}`
+      : "No motion snippet for this tier.";
+    $("#query").value = state.query;
+    document.querySelectorAll("#dirSeg button").forEach((b) => b.classList.toggle("on", b.dataset.dir === state.direction));
+    $("#canvas").dir = state.direction;
+    const r = parseInt(data.radius); $("#radius").value = r; $("#radiusVal").textContent = data.radius;
+    loadFonts();
+  }
+
+  function applyTokensLocally() {
+    // Rebuild the colour + radius vars client-side for instant feedback; the
+    // server stays the source of truth and returns the exact CSS on save.
+    let css = data.css;
+    for (const role of data.color_roles) {
+      const v = colors()[role.key]; if (!v) continue;
+      css = css.replace(new RegExp(`(${role.var}:\\s*)#[0-9A-Fa-f]{6}`, "g"), `$1${v}`);
+    }
+    const rad = state.overrides.radius || data.radius;
+    css = css.replace(/(--radius-md:\s*)[^;]+/, `$1${rad}`);
+    $("#tokens").textContent = css;
+    document.querySelectorAll("[data-v]").forEach((el) => {
+      el.textContent = getComputedStyle($("#canvas")).getPropertyValue(el.dataset.v).trim();
+    });
+  }
+
+  function loadFonts() {
+    const url = data.design_system.typography.google_fonts_url;
+    if (url && $("#gfonts").getAttribute("href") !== url) $("#gfonts").setAttribute("href", url);
+  }
+
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+  function renderAll() {
+    renderDials(); renderColorControls(); renderInfo(); applyTokensLocally(); renderPalette();
+  }
+
+  // ---------- server sync ----------
+  function setStatus(html) { $("#status").innerHTML = html; }
+
+  async function post(path) {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state) });
+    if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+    return res.json();
+  }
+
+  function adopt(payload) {
+    data = payload; state = JSON.parse(JSON.stringify(payload.state)); lastVersion = payload.version;
+  }
+
+  function schedulePreview(save) {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(async () => {
+      try {
+        if (save) return doSave();
+        adopt(await post("/api/preview")); renderAll();
+      } catch (e) { setStatus(`<span class="err">Preview failed: ${esc(e.message)}</span>`); }
+    }, 180);
+  }
+
+  function scheduleSave() {
+    setStatus("Unsaved changes…");
+    clearTimeout(saveTimer); saveTimer = setTimeout(doSave, 400);
+  }
+  function pendingSave() { return saveTimer !== null || previewTimer !== null; }
+
+  async function doSave() {
+    saveTimer = null; previewTimer = null;
+    saving = true; setStatus("Saving…");
+    try {
+      const out = await post("/api/save");
+      adopt(out); renderAll();
+      const files = out.saved.written.map((f) => `<code>${esc(f)}</code>`).join("");
+      setStatus(`<span class="ok">✓ Saved to project</span> · ${new Date().toLocaleTimeString()}
+        <details class="files"><summary>${out.saved.written.length} files written</summary>${files}<code>MASTER.md: ${esc(out.saved.master)}</code></details>`);
+    } catch (e) { setStatus(`<span class="err">Save failed: ${esc(e.message)}</span>`); }
+    saving = false;
+  }
+
+  // Pick up edits made outside the studio (e.g. Claude editing studio.json).
+  setInterval(async () => {
+    if (saving || pendingSave()) return;
+    try {
+      const v = (await (await fetch("/api/version")).json()).version;
+      if (v && lastVersion && v !== lastVersion && !saving) {
+        adopt(await (await fetch("/api/state")).json()); renderAll();
+        setStatus('<span class="ok">↻ Reloaded changes made outside the studio</span>');
+      }
+    } catch (_) { setStatus('<span class="err">Studio server is not running</span>'); }
+  }, 2000);
+
+  // ---------- controls ----------
+  $("#regen").addEventListener("click", () => { state.query = $("#query").value; schedulePreview(true); });
+  $("#query").addEventListener("keydown", (e) => { if (e.key === "Enter") $("#regen").click(); });
+  document.querySelectorAll("#dirSeg button").forEach((b) => b.addEventListener("click", () => {
+    state.direction = b.dataset.dir; if (b.dataset.dir === "rtl" && state.lang === "en") state.lang = "fa";
+    schedulePreview(true);
+  }));
+  $("#resetColors").addEventListener("click", () => { state.overrides.colors = {}; schedulePreview(true); });
+  $("#resetType").addEventListener("click", () => { state.overrides.typography = {}; $("#pairing").value = ""; schedulePreview(true); });
+  const setFont = (role, v) => {
+    v = v.trim();
+    if (!v || v === data.generated.typography[role]) delete state.overrides.typography[role];
+    else state.overrides.typography[role] = v;
+  };
+  $("#fHeading").addEventListener("change", (e) => { setFont("heading", e.target.value); schedulePreview(true); });
+  $("#fBody").addEventListener("change", (e) => { setFont("body", e.target.value); schedulePreview(true); });
+  $("#pairing").addEventListener("change", (e) => {
+    const [h, b] = e.target.value.split("|"); if (!h) return;
+    setFont("heading", h); setFont("body", b); schedulePreview(true);
+  });
+  $("#radius").addEventListener("input", (e) => {
+    state.overrides.radius = `${e.target.value}px`; $("#radiusVal").textContent = state.overrides.radius;
+    applyTokensLocally(); scheduleSave();
+  });
+  $("#playMotion").addEventListener("click", () => document.querySelectorAll(".mtrack").forEach((t) => t.classList.toggle("go")));
+  $("#toggle").addEventListener("click", (e) => { const t = e.currentTarget; t.classList.toggle("on"); t.setAttribute("aria-checked", t.classList.contains("on")); });
+  $("#tabs").addEventListener("click", (e) => { if (!e.target.classList.contains("tab")) return; document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("on", t === e.target)); });
+
+  // ---------- boot ----------
+  (async () => {
+    try {
+      adopt(await (await fetch("/api/state")).json()); renderAll();
+      setStatus('<span class="ok">✓ In sync with project</span>');
+      const fonts = await (await fetch("/api/fonts")).json();
+      $("#pairing").insertAdjacentHTML("beforeend", fonts.pairings.map((p) =>
+        `<option value="${esc(p.heading)}|${esc(p.body)}">${esc(p.name)} — ${esc(p.heading)} / ${esc(p.body)}</option>`).join(""));
+      $("#families").innerHTML = fonts.families.map((f) => `<option value="${esc(f.family)}">${esc(f.category)}</option>`).join("");
+    } catch (e) { setStatus(`<span class="err">Could not load: ${esc(e.message)}</span>`); }
+  })();
+})();
+</script>
+</body>
+</html>
