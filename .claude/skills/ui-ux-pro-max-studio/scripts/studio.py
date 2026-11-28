@@ -122,6 +122,27 @@ def _font_catalog() -> dict:
     return {"pairings": pairings, "families": families}
 
 
+def _watch_own_code(interval: float = 2.0):
+    """Restart this process when the studio's own code changes (a plugin update or a git
+    pull), so an open studio never keeps writing tokens with old code. The page polls and
+    reconnects by itself."""
+    files = [*HERE.glob("*.py"), CORE / "design_system.py"]
+
+    def stamp():
+        return tuple(f.stat().st_mtime if f.exists() else 0 for f in files)
+    first = stamp()
+
+    def loop():
+        import time
+        while True:
+            time.sleep(interval)
+            if stamp() != first:
+                print("Studio code changed: restarting.", flush=True)
+                os.environ["DESYS_STUDIO_RESTARTED"] = "1"
+                os.execv(sys.executable, [sys.executable, *sys.argv])
+    threading.Thread(target=loop, daemon=True).start()
+
+
 class Studio:
     """Holds the project paths and turns studio state into design-system files."""
 
@@ -263,6 +284,8 @@ class Studio:
                 imp = f"@import url('https://fonts.googleapis.com/css2?{q}&display=swap');"
         if imp:
             css = imp + "\n" + css
+        if state.get("direction") == "rtl":
+            css += "\n/* === DIRECTION === */\n:root {\n  direction: rtl;\n}\n"
         d = state["dials"]
         css += (
             "\n/* === DIALS === */\n:root {\n"
@@ -477,8 +500,10 @@ def main():
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Studio running at {url}  (Ctrl+C to stop)")
     if not args.no_open:
-        threading.Timer(0.4, lambda: webbrowser.open(url)).start()
+        if not os.environ.get("DESYS_STUDIO_RESTARTED"):
+            threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:
+        _watch_own_code()
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStudio stopped.")

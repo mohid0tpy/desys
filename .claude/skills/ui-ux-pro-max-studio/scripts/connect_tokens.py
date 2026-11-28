@@ -60,7 +60,7 @@ HEX_RE = re.compile(r"(?<![\w&])#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4}
 RGB_RE = re.compile(
     r"\brgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*(?:[,/]\s*([0-9.]+%?)\s*)?\)",
     re.I)
-MASK_RE = re.compile(r"url\([^)]*\)|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|/\*.*?\*/", re.S)
+MASK_RE = re.compile(r"url\([^)]*\)|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|/\*.*?\*/|(?<![:\w])//[^\n]*", re.S)
 
 
 # ---------------------------------------------------------------- color math
@@ -130,8 +130,11 @@ EXTRA_SKIP = {"public", "static", "assets-vendor", ".svelte-kit", ".nuxt", ".out
 
 
 def style_files(root: Path, skip: set):
-    """Every .css file of the project (not only src/), minus build/vendor folders."""
-    for p in sorted(root.rglob("*.css")):
+    """Every .css, .scss and .less file of the project (not only src/), minus build/vendor
+    folders. Sass/Less code that cannot take var() (variables, their functions) is skipped
+    value by value, see safe_spot()."""
+    found = [p for ext in ("*.css", "*.scss", "*.less") for p in root.rglob(ext)]
+    for p in sorted(found):
         rel = p.relative_to(root)
         parts = set(rel.parts[:-1])
         if parts & (SKIP_DIRS | EXTRA_SKIP) or any(x.startswith(".") for x in rel.parts[:-1]):
@@ -142,8 +145,52 @@ def style_files(root: Path, skip: set):
 
 
 def masked(text: str) -> str:
-    """Same length as text, with url(...), strings and comments blanked out."""
+    """Same length as text, with url(...), strings and comments (also // in Sass/Less)
+    blanked out."""
     return MASK_RE.sub(lambda m: " " * len(m.group(0)), text)
+
+
+# CSS functions whose arguments may hold var(); anything else (darken, mix, map-get, a
+# Less mixin call ...) is a preprocessor function and is left alone.
+CSS_FUNCS = {"var", "calc", "min", "max", "clamp", "color-mix", "linear-gradient",
+             "radial-gradient", "conic-gradient", "repeating-linear-gradient",
+             "repeating-radial-gradient", "repeating-conic-gradient", "drop-shadow",
+             "light-dark", "env", "translate", "translatex", "translatey", "minmax",
+             "fit-content", "repeat", "inset", "polygon", "circle", "ellipse"}
+
+
+def enclosing_func(clean: str, pos: int):
+    """Name of the innermost unclosed function call around pos in this declaration."""
+    depth, i = 0, pos - 1
+    while i >= 0 and clean[i] not in "{};":
+        c = clean[i]
+        if c == ")":
+            depth += 1
+        elif c == "(":
+            if depth == 0:
+                m = re.search(r"([\w.-]+)\s*$", clean[max(0, i - 60):i])
+                return (m.group(1) if m else "").lower()
+            depth -= 1
+        i -= 1
+    return None
+
+
+def decl_name(clean: str, pos: int) -> str:
+    """The property (or $var / @var) of the declaration that holds pos."""
+    start = max(clean.rfind("{", 0, pos), clean.rfind("}", 0, pos), clean.rfind(";", 0, pos)) + 1
+    head = clean[start:pos]
+    return head.split(":", 1)[0].strip() if ":" in head else ""
+
+
+def safe_spot(clean: str, start: int, end: int) -> bool:
+    """A value we may turn into var(): in a declaration value, not a Sass/Less variable,
+    not inside a preprocessor function or a color function (rgba(#fff, .5) is Sass)."""
+    if not in_value(clean, start, end):
+        return False
+    if decl_name(clean, start).startswith(("$", "@")):
+        return False
+    f = enclosing_func(clean, start)
+    return f is None or f in CSS_FUNCS
 
 
 def in_value(clean: str, start: int, end: int) -> bool:
@@ -156,11 +203,13 @@ def find_colors(text: str):
     """Yield (start, end, #RRGGBB, alpha) for colors in declaration values only."""
     clean = masked(text)
     for m in HEX_RE.finditer(clean):
-        if not in_value(clean, m.start(), m.end()):
+        if not safe_spot(clean, m.start(), m.end()):
             continue
         hx, a = parse_hex(m.group(0))
         yield m.start(), m.end(), hx, a
     for m in RGB_RE.finditer(clean):
+        if not safe_spot(clean, m.start(), m.end()):
+            continue
         r, g, b = (int(x) for x in m.group(1, 2, 3))
         if max(r, g, b) > 255:
             continue
@@ -299,15 +348,37 @@ def replace_in(text: str, colors: dict):
 # until the studio changes that token (density, radius, motion dial); fonts follow the
 # studio's heading/body fonts directly.
 CATEGORIES = ("colors", "fonts", "spacing", "radius", "motion")
-DECL_RE = re.compile(r"(?<![\w-])([a-zA-Z][a-zA-Z-]*)\s*:([^;{}]+)")
+DECL_RE = re.compile(r"(?<![\w$@-])([a-zA-Z][a-zA-Z-]*)\s*:([^;{}]+)")
+ANY_FUNC = re.compile(r"([\w.-]+)\(")
+MOTION_TOKEN_RE = re.compile(
+    r"(?P<t>(?<![\w.#-])(?P<n>\d*\.?\d+)(?P<u>ms|s)\b)"
+    r"|(?<![\w-])(ease-in-out|ease-in|ease-out|ease)(?![\w-])|cubic-bezier\([^)]*\)", re.I)
 LEN_RE = re.compile(r"(?<![\w.#-])(-?\d*\.?\d+)(px|rem)\b")
 TIME_RE = re.compile(r"(?<![\w.#-])(\d*\.?\d+)(ms|s)\b")
 SPACING_PROPS = re.compile(r"^(padding|margin)(-(top|right|bottom|left|inline|block)(-(start|end))?)?$|^(gap|row-gap|column-gap)$")
 RADIUS_PROPS = re.compile(r"^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$")
-MOTION_PROPS = re.compile(r"^(transition|animation)(-(duration|delay))?$")
+MOTION_PROPS = re.compile(r"^(transition|animation)(-(duration|delay|timing-function))?$")
 HEADING_SEL = re.compile(r"(^|[\s,>+~(])h[1-6]\b|title|heading|headline|display|hero|brand|logo", re.I)
 KEEP_FONT = re.compile(r"mono|code|courier|consolas|menlo|icon|awesome|material|symbol|emoji", re.I)
 FUNC_IN_VALUE = re.compile(r"\b(var|calc|clamp|min|max|env)\(", re.I)
+# App-level font variables such as --landing-body: "Inter", sans-serif
+CUSTOM_RE = re.compile(r"(?<![\w-])(--[\w-]+)\s*:([^;{}]+)")
+FONT_VAR_NAME = re.compile(r"font|family|typeface|display|heading|headline|title|body|text|serif|sans", re.I)
+HEADING_VAR_NAME = re.compile(r"display|heading|headline|title|head\b|brand|logo", re.I)
+FONT_STACK = re.compile(r"""^\s*(["'][^"']+["']|-?[A-Za-z][\w -]*)(\s*,\s*(["'][^"']+["']|-?[A-Za-z][\w -]*))*\s*$""")
+GENERIC_FONT = re.compile(r"""\b(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-sans-serif|ui-serif|ui-rounded|-apple-system|BlinkMacSystemFont)\b|["']""", re.I)
+FONT_SHORTHAND = re.compile(r"^(.*?(?<![\w.])\d*\.?\d+(?:px|rem|em|%|pt|vw|vh|ch|ex)(?:\s*/\s*[\w.%-]+)?\s+)(\S.*)$", re.S)
+
+
+def font_role_for_value(raw: str, heading: bool, need_generic: bool = True):
+    """var(--font-heading|body) for a plain font stack, or None to leave it."""
+    if raw.lower() in ("inherit", "initial", "unset", "revert", "revert-layer"):
+        return None
+    if not FONT_STACK.match(raw) or KEEP_FONT.search(raw):
+        return None
+    if need_generic and not GENERIC_FONT.search(raw):
+        return None
+    return f"var(--font-{'heading' if heading else 'body'})"
 
 
 def token_values(tokens_css: Path) -> dict:
@@ -323,7 +394,8 @@ def token_values(tokens_css: Path) -> dict:
         return v * 1000 if m.group(2) == "s" else v
     return {"space": num("space-md", "px"), "radius": num("radius-md", "px"),
             "motion": num("motion-duration-base", "ms|s"),
-            "fonts": bool(re.search(r"--font-body:", sem))}
+            "fonts": bool(re.search(r"--font-body:", sem)),
+            "ease": bool(re.search(r"--motion-ease:", sem))}
 
 
 def selector_of(clean: str, pos: int) -> str:
@@ -343,25 +415,54 @@ def connect_values(text: str, tv: dict, cats: set):
     """Return (new text, {category: count}) for fonts, spacing, radius and motion."""
     clean = masked(text)
     edits, counts = [], {c: 0 for c in ("fonts", "spacing", "radius", "motion")}
+    if "fonts" in cats and tv["fonts"]:
+        for m in CUSTOM_RE.finditer(clean):
+            name, vstart, vend = m.group(1), m.start(2), m.end(2)
+            if name.startswith(("--font-heading", "--font-body", "--app-")) or not FONT_VAR_NAME.search(name):
+                continue
+            nxt = re.search(r"[{};]", clean[vend:])
+            if nxt and nxt.group(0) == "{":
+                continue
+            raw = text[vstart:vend]
+            if FUNC_IN_VALUE.search(raw) or KEEP_FONT.search(name):
+                continue
+            rep = font_role_for_value(raw.strip(), bool(HEADING_VAR_NAME.search(name)))
+            if rep:
+                lead = len(raw) - len(raw.lstrip())
+                trail = len(raw) - len(raw.rstrip())
+                edits.append((vstart + lead, vend - trail, rep))
+                counts["fonts"] += 1
     for m in DECL_RE.finditer(clean):
         prop, vstart, vend = m.group(1).lower(), m.start(2), m.end(2)
         nxt = re.search(r"[{};]", clean[vend:])
         if nxt and nxt.group(0) == "{":
             continue                                   # a selector such as a:hover
         raw = text[vstart:vend]
-        if FUNC_IN_VALUE.search(raw):
-            continue                                   # already tokenised or computed
+
+        def top(x):                                    # not inside calc(), var(), ...
+            return enclosing_func(clean, vstart + x.start()) is None
+        if any(f.lower() not in CSS_FUNCS | {"cubic-bezier", "steps"}
+               for f in ANY_FUNC.findall(clean[vstart:vend])):
+            continue                                   # a Sass/Less function: leave it
         new = None
         if prop == "font-family" and "fonts" in cats and tv["fonts"]:
-            v = raw.strip().lower()
-            if v and v not in ("inherit", "initial", "unset", "revert") and not KEEP_FONT.search(raw):
-                role = "heading" if HEADING_SEL.search(selector_of(clean, m.start())) else "body"
-                new = f"var(--font-{role})"
+            heading = bool(HEADING_SEL.search(selector_of(clean, m.start())))
+            rep = font_role_for_value(raw.strip(), heading, need_generic=False)
+            if rep:
+                new = rep
                 counts["fonts"] += 1
+        elif prop == "font" and "fonts" in cats and tv["fonts"]:
+            sm = FONT_SHORTHAND.match(raw.strip())
+            if sm:
+                heading = bool(HEADING_SEL.search(selector_of(clean, m.start())))
+                rep = font_role_for_value(sm.group(2).strip(), heading)
+                if rep:
+                    new = sm.group(1) + rep
+                    counts["fonts"] += 1
         elif SPACING_PROPS.match(prop) and "spacing" in cats and tv["space"]:
             def sp(x):
                 px = float(x.group(1)) * (16 if x.group(2) == "rem" else 1)
-                if abs(px) <= 2:
+                if abs(px) <= 2 or not top(x):
                     return x.group(0)                  # hairlines stay
                 counts["spacing"] += 1
                 return ratio("--space-md", px, tv["space"])
@@ -369,19 +470,26 @@ def connect_values(text: str, tv: dict, cats: set):
         elif RADIUS_PROPS.match(prop) and "radius" in cats and tv["radius"]:
             def rd(x):
                 px = float(x.group(1)) * (16 if x.group(2) == "rem" else 1)
-                if px <= 0 or px >= 100:
+                if px <= 0 or px >= 100 or not top(x):
                     return x.group(0)                  # square and pill shapes stay
                 counts["radius"] += 1
                 return ratio("--radius-md", px, tv["radius"])
             new = LEN_RE.sub(rd, raw)
         elif MOTION_PROPS.match(prop) and "motion" in cats and tv["motion"]:
             def tm(x):
-                ms = float(x.group(1)) * (1000 if x.group(2) == "s" else 1)
-                if ms <= 0:
+                if not top(x):
+                    return x.group(0)
+                if x.group("t"):
+                    ms = float(x.group("n")) * (1000 if x.group("u") == "s" else 1)
+                    if ms <= 0:
+                        return x.group(0)
+                    counts["motion"] += 1
+                    return ratio("--motion-duration-base", ms, tv["motion"])
+                if not tv.get("ease"):
                     return x.group(0)
                 counts["motion"] += 1
-                return ratio("--motion-duration-base", ms, tv["motion"])
-            new = TIME_RE.sub(tm, raw)
+                return "var(--motion-ease)"
+            new = MOTION_TOKEN_RE.sub(tm, raw)
         if new is not None and new != raw:
             lead = len(raw) - len(raw.lstrip())
             trail = len(raw) - len(raw.rstrip())
@@ -389,7 +497,9 @@ def connect_values(text: str, tv: dict, cats: set):
     if not edits:
         return text, counts
     out, pos = [], 0
-    for a, b, rep in edits:
+    for a, b, rep in sorted(edits):
+        if a < pos:
+            continue
         out.append(text[pos:a])
         out.append(rep)
         pos = b
@@ -535,6 +645,58 @@ def default_css_out(root: Path) -> Path:
     return root / ("src/styles/tokens.css" if (root / "src").is_dir() else "styles/tokens.css")
 
 
+# ---------------------------------------------------------------- backup / undo
+BACKUP_DIR = ".connect-backup"
+KEEP_BACKUPS = 5
+
+
+def make_backup(root: Path, ds_dir: Path, existing: list, created: list) -> Path:
+    """Copy every file about to change, and list the files about to be created, so
+    `--undo` restores the project exactly (works with or without git)."""
+    import shutil
+    import time
+    base = ds_dir / BACKUP_DIR
+    dest = base / time.strftime("%Y%m%d-%H%M%S")
+    n = 1
+    while dest.exists():
+        dest = base / f"{time.strftime('%Y%m%d-%H%M%S')}-{n}"
+        n += 1
+    for f in existing:
+        rel = f.relative_to(root)
+        (dest / "files" / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, dest / "files" / rel)
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "manifest.json").write_text(json.dumps({
+        "restored": [f.relative_to(root).as_posix() for f in existing],
+        "created": [f.relative_to(root).as_posix() for f in created],
+    }, indent=2), encoding="utf-8")
+    ignore = ds_dir / ".gitignore"
+    if not ignore.is_file() or BACKUP_DIR not in ignore.read_text(encoding="utf-8"):
+        with open(ignore, "a", encoding="utf-8") as fh:
+            fh.write(f"{BACKUP_DIR}/\n")
+    for old in sorted(p for p in base.iterdir() if p.is_dir())[:-KEEP_BACKUPS]:
+        shutil.rmtree(old, ignore_errors=True)
+    return dest
+
+
+def undo(root: Path, ds_dir: Path):
+    import shutil
+    base = ds_dir / BACKUP_DIR
+    runs = sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() else []
+    if not runs:
+        die("nothing to undo: no connect backup found")
+    last = runs[-1]
+    man = json.loads((last / "manifest.json").read_text(encoding="utf-8"))
+    for rel in man["restored"]:
+        shutil.copy2(last / "files" / rel, root / rel)
+    for rel in man["created"]:
+        p = root / rel
+        if p.is_file():
+            p.unlink()
+    shutil.rmtree(last)
+    print(f"Undone: restored {len(man['restored'])} files, removed {len(man['created'])} created files.")
+
+
 # ---------------------------------------------------------------- main
 def main():
     ap = argparse.ArgumentParser(description="Connect all app colors to desys tokens")
@@ -544,7 +706,8 @@ def main():
     ap.add_argument("--include-bw", action="store_true", help="Also connect pure #FFFFFF and #000000")
     ap.add_argument("--skip", default="", help=f"Comma list of parts to leave alone: {','.join(CATEGORIES)}")
     ap.add_argument("--write", action="store_true", help="Actually write (default is a dry run)")
-    ap.add_argument("--allow-dirty", action="store_true", help="Also change files with uncommitted changes")
+    ap.add_argument("--allow-dirty", action="store_true", help=argparse.SUPPRESS)  # kept for old scripts
+    ap.add_argument("--undo", action="store_true", help="Restore the files the last --write changed")
     ap.add_argument("--json", action="store_true", help="Print the summary as JSON")
     ap.add_argument("--refresh", action="store_true",
                     help="After writing, rebuild a docker service that serves a built copy of the app")
@@ -557,6 +720,11 @@ def main():
         print("App: " + refresh_app(root))
         return
     ds_dir = root / "design-system" / args.slug if args.slug else find_studio(root)
+    if args.undo:
+        undo(root, ds_dir)
+        if args.refresh:
+            print("App: " + refresh_app(root))
+        return
     tokens_css = ds_dir / "tokens.css"
     if not tokens_css.is_file():
         die(f"{tokens_css} is missing; run studio.py --init-only first")
@@ -589,11 +757,6 @@ def main():
     # 3. plan file changes
     changes, skipped_dirty = {}, []
     totals = {c: 0 for c in CATEGORIES}
-    in_git = True
-    try:
-        git(root, "rev-parse", "--is-inside-work-tree")
-    except (RuntimeError, FileNotFoundError):
-        in_git = False
     for f in files:
         text = f.read_text(encoding="utf-8", errors="ignore")
         new, n = replace_in(text, palette["colors"]) if "colors" in cats else (text, 0)
@@ -601,10 +764,6 @@ def main():
         if not n and not any(more.values()):
             continue
         n_all = n + sum(more.values())
-        rel = f.relative_to(root).as_posix()
-        if in_git and not args.allow_dirty and dirty(root, rel):
-            skipped_dirty.append(rel)
-            continue
         changes[f] = (new, n_all)
         totals["colors"] += n
         for k, v in more.items():
@@ -620,6 +779,17 @@ def main():
             die("could not find where the app loads its global styles. Load "
                 f"{css_out[0].relative_to(root).as_posix()} once (JS import, CSS @import or "
                 "<link>) and run again, or pass --entry <file>")
+
+    # what stays hard-coded, so the report is honest about "everything"
+    left_colors = sum(uses.get(hx, 0) for hx, i in palette["colors"].items() if not i.get("var"))
+    js_colors = 0
+    for p in root.rglob("*"):
+        if p.suffix not in (".js", ".jsx", ".ts", ".tsx", ".vue", ".svelte") or not p.is_file():
+            continue
+        rel = p.relative_to(root)
+        if set(rel.parts[:-1]) & (SKIP_DIRS | EXTRA_SKIP) or any(x.startswith(".") for x in rel.parts[:-1]):
+            continue
+        js_colors += len(HEX_RE.findall(p.read_text(encoding="utf-8", errors="ignore")))
 
     roles = {}
     for hx, info in palette["colors"].items():
@@ -637,6 +807,7 @@ def main():
         "files": sorted(((f.relative_to(root).as_posix(), n) for f, (_, n) in changes.items()),
                         key=lambda kv: -kv[1]),
         "skipped_dirty_files": skipped_dirty,
+        "not_connected": {"css_colors_left_as_is": left_colors, "colors_in_js_ts": js_colors},
         "wire": None if not wire_plan else {
             "file": wire_plan[0].relative_to(root).as_posix(), "line": wire_plan[1] + 1,
             "add": wire_plan[2]},
@@ -662,6 +833,9 @@ def main():
             print(f"  ... and {len(summary['files']) - 15} more")
         if skipped_dirty:
             print(f"\nSkipped (uncommitted changes): {', '.join(skipped_dirty)}")
+        print(f"\nNot connected: {left_colors} CSS color uses left as is (white/black or no free "
+              f"family, see palette.json), {js_colors} colors in JS/TS (canvas and inline "
+              "calculations; move them to CSS to connect them)")
         if new_css_out:
             print(f"\nNew tokens copy (saved as css_out in studio.json): {summary['tokens_copy']}")
         if wire_plan:
@@ -672,15 +846,12 @@ def main():
             print("\nDry run. Nothing written. Re-run with --write to apply.")
         return
 
-    # 5. write (guarded)
-    if not in_git:
-        die("not a git repository; changes could not be reviewed or undone")
-    branch = git(root, "branch", "--show-current")
-    if branch in {"main", "master", "develop"} or not branch:
-        die(f"on branch '{branch or 'detached HEAD'}'. Create a working branch first "
-            "(for example: git switch -c chore/desys-connect)")
-    if wire_plan and not args.allow_dirty and dirty(root, wire_plan[0].relative_to(root).as_posix()):
-        die(f"{wire_plan[0].relative_to(root)} has uncommitted changes; commit them or pass --allow-dirty")
+    # 5. write, after a backup of everything it touches (undo: --undo)
+    touched = [pal_path, ds_dir / "palette.css", state_path, tokens_css, *css_out,
+               *legacy_palettes, *changes.keys()] + ([wire_plan[0]] if wire_plan else [])
+    touched = list(dict.fromkeys(p.resolve() for p in touched))
+    backup = make_backup(root, ds_dir, [p for p in touched if p.is_file()],
+                         [p for p in touched if not p.is_file()])
 
     palette["version"] = PALETTE_VERSION
     pal_path.write_text(json.dumps(palette, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -706,9 +877,8 @@ def main():
         if e.relative_to(root).as_posix() not in written:
             written.append(e.relative_to(root).as_posix())
     if not args.json:
-        print(f"\nWrote {len(written)} app files. Nothing committed. Review: git diff")
-        if written:
-            print("Undo: git checkout -- " + " ".join(f"'{w}'" for w in written))
+        print(f"\nWrote {len(written)} app files. Nothing committed. Undo: run again with --undo "
+              f"(backup in {backup.relative_to(root).as_posix()})")
     if args.refresh:
         print("App: " + refresh_app(root))
 
