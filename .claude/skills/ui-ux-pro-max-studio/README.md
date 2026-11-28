@@ -23,7 +23,7 @@ SessionStart hook:
 | Command | What it does |
 |---------|--------------|
 | `/desys:studio [keywords] [--rtl] [--css-out PATH]` | Open the studio for the current project |
-| `/desys:sync [change in words]` | Apply a change (e.g. "primary darker, density 8") and regenerate the files |
+| `/desys:sync [change in words]` | Regenerate tokens, connect `tokens.css` to the app and swap reviewed colors for tokens. Previews every change, writes only after you approve, refuses on main/master/develop or on files with uncommitted work, never commits |
 
 Without the plugin (no commands or hook), copy both `ui-ux-pro-max` and `ui-ux-pro-max-studio` into
 `~/.claude/skills/` (or a project's `.claude/skills/`), side by side.
@@ -48,6 +48,14 @@ It opens `http://127.0.0.1:4545/` (local only). Options:
 | `--init-only` | Write files once, no server |
 | `--write-rules [FILE]` | Bare-skill installs: keep agent rules in `CLAUDE.md` (or FILE) |
 | `--port`, `--no-open` | Server port, do not open a browser |
+
+## Connecting the app (`scripts/apply_tokens.py`)
+
+- `scan`: read-only report (is tokens.css imported, hard-coded colors, nearest token)
+- `wire`: add one import of tokens.css to the app entry
+- `apply`: replace hex colors listed in `design-system/<slug>/color-map.json` with `var(--color-*)`, style files only unless `--include-js`
+
+`wire` and `apply` are dry runs without `--write`.
 
 ## Files
 
