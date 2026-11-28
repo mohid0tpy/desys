@@ -23,7 +23,7 @@ SessionStart hook:
 | Command | What it does |
 |---------|--------------|
 | `/desys:studio [keywords] [--rtl] [--css-out PATH]` | Open the studio for the current project |
-| `/desys:connect [--include-bw] [--allow-dirty]` | **One step, no questions:** connect every hard-coded color in the app's CSS to the tokens, load `tokens.css` once, and make the running app show it (rebuilds a Docker service that serves a built copy). The app looks the same until you change a token |
+| `/desys:connect [--include-bw] [--skip parts] [--undo]` | **One step, no questions:** connect the app's CSS to every studio section (colors, fonts, spacing/density, corner radius, motion, direction), load `tokens.css` once, and make the running app show it (rebuilds a Docker service that serves a built copy). Only fonts and easing change until you change a token. `--undo` restores the last run |
 | `/desys:sync [change in words]` | The careful variant: previews every change and asks first; only swaps colors that you map by hand (`color-map.json`) |
 
 Typical flow: `/desys:studio` once, `/desys:connect` once, then change colors in the studio and
@@ -61,38 +61,58 @@ It opens `http://127.0.0.1:4545/` (local only). Options:
 
 `wire` and `apply` are dry runs without `--write`.
 
-## Connecting every color (`scripts/connect_tokens.py`, `/desys:connect`)
+## Connecting the whole app (`scripts/connect_tokens.py`, `/desys:connect`)
 
-Connects all hard-coded colors in the project's `.css` files (not only exact token matches)
-without changing the look:
+Connects every studio section to the project's `.css`, `.scss` and `.less` files:
 
-1. Groups colors into families: primary, secondary, accent, destructive (by hue) and
+| Studio section | Token | What changes in the CSS | Looks the same today? |
+|----------------|-------|-------------------------|-----------------------|
+| Color palette | `--color-*` | every hex/rgb/rgba color becomes `var(--app-<family>-<n>)`, an offset from its family token (below) | yes |
+| Typography | `--font-heading`, `--font-body` | `font-family`, the family part of the `font` shorthand, and the app's own font variables (`--landing-body: "Inter", sans-serif`) become `var(--font-heading)` for headings (`h1`–`h6`, `title`, `hero`, `display`, `brand`, `logo`, …) or `var(--font-body)`; monospace and icon fonts stay | no: the studio's fonts apply right away |
+| Density dial | `--space-md` | `padding`, `margin`, `gap` lengths become `calc(var(--space-md) * k)` | yes |
+| Shape | `--radius-md` | `border-radius` becomes `calc(var(--radius-md) * k)`; `50%` and pills (≥ 100px) stay | yes |
+| Motion dial | `--motion-duration-base`, `--motion-ease` | `transition` / `animation` durations and delays become `calc(var(--motion-duration-base) * k)`; `ease*` and `cubic-bezier()` become `var(--motion-ease)` (`linear` and `steps()` stay); reduced-motion users get 0 | durations yes, easing curves follow the studio |
+| Direction | `direction` | the studio writes `:root { direction: rtl; }` into tokens.css when set to RTL | — |
+
+`k` is the value divided by the token's value today, so nothing moves until the studio
+changes the token; then everything scales with it (density 9 halves the spacing, for
+example). `tokens.css` starts with the Google Fonts `@import` for the heading and body fonts,
+so they load wherever the file is loaded. The variance dial is a layout choice and has no CSS
+to connect. `--skip fonts,motion` leaves parts alone. Every run ends with a "Not connected"
+line: the colors left as they are and the colors still hard-coded in JS/TS.
+
+How colors are connected:
+
+1. Colors are grouped into families: primary, secondary, accent, destructive (by hue) and
    background, foreground (near-neutrals, by lightness). The app's main color of each family
    becomes its anchor.
-2. Writes each color as an offset from its family token, for example
+2. Each color is written as an offset from its family token, for example
    `--app-primary-3: hsl(from var(--color-primary) calc(h + 4) calc(s - 11) calc(l + 18))`.
    While the token equals the anchor the color is exactly the original; when the token
-   changes, the whole family follows.
-3. Replaces the colors in the stylesheets with `var(--app-<family>-<n>)` (alpha colors become
-   `rgb(from var(--app-…) r g b / 0.4)`).
-4. Appends this palette to every `tokens.css` copy, so the app loads **one** file. If
-   `studio.json` has no `css_out`, it creates a copy inside the app's source folder
-   (for example `src/styles/tokens.css`) and saves it as `css_out`.
-5. If nothing loads `tokens.css` yet, adds one line: `import './styles/tokens.css'` in the JS
-   entry (`src/main.*`, `src/index.*`, `app/layout.*`, `pages/_app.*`), or
+   changes, the whole family follows. Alpha colors become `rgb(from var(--app-…) r g b / 0.4)`.
+3. The palette is appended to every `tokens.css` copy, so the app loads **one** file. If
+   `studio.json` has no `css_out`, a copy is created inside the app's source folder (for
+   example `src/styles/tokens.css`) and saved as `css_out`.
+4. If nothing loads `tokens.css` yet, one line is added: `import './styles/tokens.css'` in the
+   JS entry (`src/main.*`, `src/index.*`, `app/layout.*`, `pages/_app.*`), or
    `@import "./tokens.css";` at the top of the global stylesheet (`src/index.css`,
    `app/globals.css`, `src/styles.css`, `css/style.css`, …). Otherwise it stops and says so;
    load the file once yourself (see the table below) and run it again.
 
-`design-system/<slug>/palette.json` keeps the families: change a color's `role`, or set it to
-`null` to leave the color alone, and run `/desys:connect` again. Re-running is idempotent and
-connects colors added since.
+`design-system/<slug>/palette.json` keeps the color families: change a color's `role`, or set
+it to `null` to leave the color alone, and run `/desys:connect` again. Re-running is
+idempotent (values that already use `var()`/`calc()` are skipped) and connects code added since.
 
-Left alone on purpose: selectors (`#fed {`), `url(...)`, strings, comments, pure white and
-black (unless `--include-bw`), colors in JS/TS (canvas and calculations cannot read CSS
-variables), and Sass/Less files (their color functions cannot take `var()`).
-Safety: a dry run without `--write`; stops on main/master/develop and outside git; skips files
-with uncommitted changes unless `--allow-dirty`; never commits. Needs CSS relative color
+Left alone on purpose: selectors (`#fed {`), `url(...)`, strings, comments, values inside
+`calc()`/`var()`, hairlines (≤ 2px spacing), pure white and black (unless `--include-bw`),
+Sass/Less variables (`$x:`, `@x:`) and anything inside their functions (`darken()`,
+`rgba(#fff, .5)`, `math.div()`), indented `.sass` files, and styles in JS/TS (canvas and
+calculations cannot read CSS variables).
+
+Undo: every `--write` first copies each file it will change to
+`design-system/<slug>/.connect-backup/<time>/` (git-ignored, the last 5 are kept), so
+`connect_tokens.py -o . --undo` restores them exactly, with or without git. Files with
+uncommitted work are connected too; the backup keeps your version. Needs CSS relative color
 syntax: Chrome/Edge 119+, Safari 18+, Firefox 128+.
 
 ### Loading `tokens.css` by hand
@@ -155,14 +175,16 @@ connects but the page does not update, set the HMR client port to the published 
 
 ### When nothing changes
 
-1. Is the token in the copy the app loads? Compare `design-system/<slug>/tokens.css` with the
+1. Is the studio up to date? An open studio restarts itself when the plugin's code changes;
+   one started before this feature existed must be restarted once (`/desys:studio`).
+2. Is the token in the copy the app loads? Compare `design-system/<slug>/tokens.css` with the
    `css_out` copy; they should match. Run `studio.py --init-only` to rewrite both.
-2. Does the app load it? In the browser console,
+3. Does the app load it? In the browser console,
    `getComputedStyle(document.documentElement).getPropertyValue('--color-primary')` should
    show the studio value.
-3. Do the styles use it? If `--app-primary-1` is empty or the CSS still has hex colors, run
+4. Do the styles use it? If `--app-primary-1` is empty or the CSS still has hex colors, run
    `/desys:connect`.
-4. Is the server live? See the tables above (a built image needs a rebuild).
+5. Is the server live? See the tables above (a built image needs a rebuild).
 
 ## Files
 

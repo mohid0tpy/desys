@@ -84,7 +84,8 @@ stay at 4.5:1 or higher; the page shows the ratios.
 The studio only writes tokens. For the app to change, its styles must use the
 variables and load `tokens.css` once. `/desys:connect` (or
 `scripts/connect_tokens.py -o <root> --write`) does both for any CSS-based app: it
-connects every hard-coded color to its token family without changing the look, adds
+connects colors, fonts, spacing (density), corner radius and motion durations to their
+tokens (nothing but the fonts changes until a token changes), adds
 the one import if missing, and rebuilds a Docker service that serves a built copy.
 Do not refactor an app's styles onto these variables by hand unless the user asks.
 
