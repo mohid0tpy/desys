@@ -82,7 +82,12 @@ stay at 4.5:1 or higher; the page shows the ratios.
 ## Making the app follow the tokens
 
 The studio only writes tokens. For the app to change, its styles must use the
-variables (`var(--color-primary)`, `var(--space-md)`, `var(--motion-duration-base)`
-with `var(--motion-ease)`, `var(--radius-md)`), and import `tokens.css` once.
-Dev servers with hot reload pick up each save immediately. Do not refactor an
-app's styles onto these variables unless the user asks for it.
+variables and load `tokens.css` once. `/desys:connect` (or
+`scripts/connect_tokens.py -o <root> --write`) does both for any CSS-based app: it
+connects every hard-coded color to its token family without changing the look, adds
+the one import if missing, and rebuilds a Docker service that serves a built copy.
+Do not refactor an app's styles onto these variables by hand unless the user asks.
+
+Dev servers with hot reload pick up each save immediately; built images and static
+builds do not. The README's "Seeing changes live" section covers each setup, with and
+without Docker.

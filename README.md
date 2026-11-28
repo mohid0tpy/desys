@@ -1,5 +1,12 @@
 # [UI UX Pro Max](https://uupm.cc)
 
+> **desys fork.** This fork adds a visual design-system studio and one-step app connection:
+> `/desys:studio` to see and edit the palette, fonts and dials, `/desys:connect` to make any
+> CSS app follow them live. Install with `/plugin marketplace add mohid0tpy/desys` and
+> `/plugin install desys@desys`. Guide, including hot reload with and without Docker:
+> [ui-ux-pro-max-studio/README.md](.claude/skills/ui-ux-pro-max-studio/README.md).
+
+
 <p align="center">
   <a href="https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/blob/main/README.az.md">🇦🇿 Azərbaycanca</a> |
   <a href="https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/blob/main/README.id.md">🇮🇩 Bahasa Indonesia</a> |

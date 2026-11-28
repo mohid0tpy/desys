@@ -12,7 +12,8 @@ back to the project:
   <output-dir>/design-system/<slug>/tokens.css    :root CSS variables
   <output-dir>/design-system/<slug>/MASTER.md     only if missing or studio-owned
   --css-out PATH (optional, repeatable)           extra copy of tokens.css, e.g.
-                                                  src/styles/tokens.css in the app
+                                                  src/styles/tokens.css in the app; saved in
+                                                  studio.json and written on every change
 
 Usage:
   python studio.py --output-dir <project-root> -p "Project Name" \
@@ -288,9 +289,22 @@ class Studio:
             os.replace(tmp, path)
             written.append(str(path))
 
+        # The app palette from /desys:connect (colors defined relative to these tokens)
+        # rides along in tokens.css, so the app needs a single import.
+        palette = self.dir / "palette.css"
+        if palette.is_file():
+            css += ("\n/* desys:palette begin */\n" + palette.read_text(encoding="utf-8")
+                    + "/* desys:palette end */\n")
         write(self.dir / "tokens.json", format_tokens_dtcg(tokens))
         write(self.dir / "tokens.css", css)
-        for target in self.css_out:
+        # Also every css_out already saved in studio.json, so a studio started without
+        # --css-out still updates the copy the app imports.
+        targets = list(self.css_out)
+        for rel in state.get("css_out") or []:
+            t = (self.output_dir / rel).resolve() if isinstance(rel, str) else None
+            if t and self.output_dir in t.parents and t not in targets:
+                targets.append(t)
+        for target in targets:
             write(target, css)
         master = self.dir / "MASTER.md"
         master_note = "updated"
@@ -298,8 +312,7 @@ class Studio:
             write(master, STUDIO_MARKER + "\n" + format_master_md(ds, "css"))
         else:
             master_note = "kept (not studio-owned; regenerate with --force in ui-ux-pro-max to replace)"
-        state = {**state, "css_out": [p.relative_to(self.output_dir).as_posix() for p in self.css_out]
-                 or state.get("css_out", [])}
+        state = {**state, "css_out": [p.relative_to(self.output_dir).as_posix() for p in targets]}
         write(self.state_path, json.dumps(state, indent=2, ensure_ascii=False) + "\n")
         return {"written": written, "master": master_note}
 

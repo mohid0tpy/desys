@@ -14,7 +14,7 @@ The plugin brings every ui-ux-pro-max skill, the studio skill, its commands and 
 SessionStart hook:
 
 ```
-/plugin marketplace add <owner>/desys
+/plugin marketplace add mohid0tpy/desys
 /plugin install desys@desys
 ```
 
@@ -23,7 +23,11 @@ SessionStart hook:
 | Command | What it does |
 |---------|--------------|
 | `/desys:studio [keywords] [--rtl] [--css-out PATH]` | Open the studio for the current project |
-| `/desys:sync [change in words]` | Regenerate tokens, connect `tokens.css` to the app and swap reviewed colors for tokens. Previews every change, writes only after you approve, refuses on main/master/develop or on files with uncommitted work, never commits |
+| `/desys:connect [--include-bw] [--allow-dirty]` | **One step, no questions:** connect every hard-coded color in the app's CSS to the tokens, load `tokens.css` once, and make the running app show it (rebuilds a Docker service that serves a built copy). The app looks the same until you change a token |
+| `/desys:sync [change in words]` | The careful variant: previews every change and asks first; only swaps colors that you map by hand (`color-map.json`) |
+
+Typical flow: `/desys:studio` once, `/desys:connect` once, then change colors in the studio and
+watch the app follow (see [Seeing changes live](#seeing-changes-live)).
 
 Without the plugin (no commands or hook), copy both `ui-ux-pro-max` and `ui-ux-pro-max-studio` into
 `~/.claude/skills/` (or a project's `.claude/skills/`), side by side.
@@ -57,6 +61,109 @@ It opens `http://127.0.0.1:4545/` (local only). Options:
 
 `wire` and `apply` are dry runs without `--write`.
 
+## Connecting every color (`scripts/connect_tokens.py`, `/desys:connect`)
+
+Connects all hard-coded colors in the project's `.css` files (not only exact token matches)
+without changing the look:
+
+1. Groups colors into families: primary, secondary, accent, destructive (by hue) and
+   background, foreground (near-neutrals, by lightness). The app's main color of each family
+   becomes its anchor.
+2. Writes each color as an offset from its family token, for example
+   `--app-primary-3: hsl(from var(--color-primary) calc(h + 4) calc(s - 11) calc(l + 18))`.
+   While the token equals the anchor the color is exactly the original; when the token
+   changes, the whole family follows.
+3. Replaces the colors in the stylesheets with `var(--app-<family>-<n>)` (alpha colors become
+   `rgb(from var(--app-…) r g b / 0.4)`).
+4. Appends this palette to every `tokens.css` copy, so the app loads **one** file. If
+   `studio.json` has no `css_out`, it creates a copy inside the app's source folder
+   (for example `src/styles/tokens.css`) and saves it as `css_out`.
+5. If nothing loads `tokens.css` yet, adds one line: `import './styles/tokens.css'` in the JS
+   entry (`src/main.*`, `src/index.*`, `app/layout.*`, `pages/_app.*`), or
+   `@import "./tokens.css";` at the top of the global stylesheet (`src/index.css`,
+   `app/globals.css`, `src/styles.css`, `css/style.css`, …). Otherwise it stops and says so;
+   load the file once yourself (see the table below) and run it again.
+
+`design-system/<slug>/palette.json` keeps the families: change a color's `role`, or set it to
+`null` to leave the color alone, and run `/desys:connect` again. Re-running is idempotent and
+connects colors added since.
+
+Left alone on purpose: selectors (`#fed {`), `url(...)`, strings, comments, pure white and
+black (unless `--include-bw`), colors in JS/TS (canvas and calculations cannot read CSS
+variables), and Sass/Less files (their color functions cannot take `var()`).
+Safety: a dry run without `--write`; stops on main/master/develop and outside git; skips files
+with uncommitted changes unless `--allow-dirty`; never commits. Needs CSS relative color
+syntax: Chrome/Edge 119+, Safari 18+, Firefox 128+.
+
+### Loading `tokens.css` by hand
+
+| Stack | Where |
+|-------|-------|
+| Vite (React, Vue, Svelte, vanilla) | `import './styles/tokens.css'` at the top of `src/main.*` |
+| Create React App / webpack | `import './styles/tokens.css'` at the top of `src/index.*` (keep the file inside `src/`) |
+| Next.js (app router) | `import './styles/tokens.css'` in `app/layout.*`, or `@import` at the top of `app/globals.css` |
+| Next.js (pages router) | `import '../styles/tokens.css'` in `pages/_app.*` |
+| Nuxt | add the path to `css: [...]` in `nuxt.config.*` |
+| SvelteKit | `import '$lib/styles/tokens.css'` in `src/routes/+layout.svelte` |
+| Astro | `import '../styles/tokens.css'` in the main layout's frontmatter |
+| Angular | add the path to `styles` in `angular.json` |
+| Plain HTML | `<link rel="stylesheet" href="styles/tokens.css">` before your own stylesheet |
+
+## Seeing changes live
+
+The studio writes `tokens.css` (and every `css_out` copy) on each change. The app shows it
+as soon as whatever serves the app notices the file changed.
+
+### Without Docker
+
+| How the app runs | What to do |
+|------------------|------------|
+| Dev server (`npm run dev`, `vite`, `next dev`, `webpack serve`, `ng serve`, `nuxt dev`, `astro dev`) | Nothing. Hot reload picks up each studio change in about a second |
+| Plain HTML opened in the browser or served by a static server | Reload the page (or use a live-reload server such as `npx live-server`) |
+| Production build (`npm run build` + `preview`/`serve`) | Not live: rebuild after changes, or use the dev server while designing |
+
+### With Docker
+
+| How the container runs | What to do |
+|------------------------|------------|
+| Dev server **with the project mounted** (`volumes: - ./:/app`) | Live. If changes do not show, the container misses file events: set `CHOKIDAR_USEPOLLING=true` (Vite, CRA), `WATCHPACK_POLLING=true` (webpack, Next) or `server.watch.usePolling: true` in `vite.config` |
+| **Built image** (for example nginx serving `dist/`, no mount) | Not live. `/desys:connect` (or `connect_tokens.py --refresh-only`) rebuilds that service for you; for live changes run a dev override like the one below |
+
+A dev override that makes a built frontend live (adjust the command and port to the stack):
+
+```yaml
+# compose.dev.yaml  ->  docker compose -f compose.yaml -f compose.dev.yaml up -d --build
+services:
+  web:
+    build:
+      target: dev            # a Dockerfile stage with node_modules and the dev server
+    command: npm run dev -- --host 0.0.0.0
+    environment:
+      CHOKIDAR_USEPOLLING: "true"
+      WATCHPACK_POLLING: "true"
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./:/app              # the project, so the studio's writes reach the dev server
+      - /app/node_modules    # keep the image's own node_modules
+```
+
+Dev servers inside Docker must listen on `0.0.0.0` (Vite `--host 0.0.0.0`, webpack
+`devServer.host: '0.0.0.0'`, Next listens on all interfaces by default). If hot reload
+connects but the page does not update, set the HMR client port to the published port (Vite
+`server.hmr.clientPort`, webpack `devServer.client.webSocketURL`).
+
+### When nothing changes
+
+1. Is the token in the copy the app loads? Compare `design-system/<slug>/tokens.css` with the
+   `css_out` copy; they should match. Run `studio.py --init-only` to rewrite both.
+2. Does the app load it? In the browser console,
+   `getComputedStyle(document.documentElement).getPropertyValue('--color-primary')` should
+   show the studio value.
+3. Do the styles use it? If `--app-primary-1` is empty or the CSS still has hex colors, run
+   `/desys:connect`.
+4. Is the server live? See the tables above (a built image needs a rebuild).
+
 ## Files
 
 `design-system/<slug>/` in the project:
@@ -65,6 +172,8 @@ It opens `http://127.0.0.1:4545/` (local only). Options:
 - `tokens.css`, `tokens.json`: generated tokens (`--color-*`, `--font-*`, `--space-*`,
   `--motion-*`, `--radius-md`, `--dial-*`)
 - `MASTER.md`: rewritten only when missing or studio-owned
+- `palette.json`, `palette.css`: written by `/desys:connect` (the palette is also appended to
+  every `tokens.css` copy)
 
 ## How agents follow it
 
@@ -82,3 +191,4 @@ Only new paths, so syncing with upstream never conflicts:
 
 - `.claude/skills/ui-ux-pro-max-studio/` (picked up by the plugin's `"skills": "./.claude/skills/"`)
 - `hooks/hooks.json` (auto-discovered at the plugin root)
+- `commands/studio.md`, `commands/connect.md`, `commands/sync.md`

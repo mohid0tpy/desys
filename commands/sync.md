@@ -46,7 +46,8 @@ Steps:
      color to a different value changes how the app looks, so say so. Write `color-map.json`
      (format `{"#7361AA": "--color-primary"}`) only with the rows the user approved, then
      continue with the dry run as above.
-   - Unmapped colors are left untouched; say how many.
+   - Unmapped colors are left untouched; say how many. To connect all of them (not only exact
+     matches) without changing the look, suggest `/desys:connect`.
 7. Report: what was written (files and counts), that nothing was committed, `git diff` to
    review, and the `git checkout -- <files>` line APPLY printed to undo. With the app's dev
    server running, the change shows after its hot reload. Next time, `/desys:sync` reuses the
