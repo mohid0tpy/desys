@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """
-Connect every hard-coded color in an app's stylesheets to its desys design tokens.
+Connect an app's stylesheets to every part of its desys design system: colors (below),
+fonts (font-family -> var(--font-heading|body)), spacing (padding/margin/gap ->
+calc(var(--space-md) * k)), corner radius (calc(var(--radius-md) * k)) and motion
+(transition/animation times -> calc(var(--motion-duration-base) * k)). k is relative to the
+token's value today, so only the fonts change until the studio changes a token.
 
 Unlike `apply_tokens.py apply` (exact matches only), this connects colors that are
 NOT equal to a token, without changing how the app looks today:
@@ -290,6 +294,109 @@ def replace_in(text: str, colors: dict):
     return "".join(out), count
 
 
+# ---------------------------------------------------------------- fonts, spacing, radius, motion
+# Each value is written relative to the token's value TODAY, so the app looks the same
+# until the studio changes that token (density, radius, motion dial); fonts follow the
+# studio's heading/body fonts directly.
+CATEGORIES = ("colors", "fonts", "spacing", "radius", "motion")
+DECL_RE = re.compile(r"(?<![\w-])([a-zA-Z][a-zA-Z-]*)\s*:([^;{}]+)")
+LEN_RE = re.compile(r"(?<![\w.#-])(-?\d*\.?\d+)(px|rem)\b")
+TIME_RE = re.compile(r"(?<![\w.#-])(\d*\.?\d+)(ms|s)\b")
+SPACING_PROPS = re.compile(r"^(padding|margin)(-(top|right|bottom|left|inline|block)(-(start|end))?)?$|^(gap|row-gap|column-gap)$")
+RADIUS_PROPS = re.compile(r"^border(-(top|bottom|start|end)-(left|right|start|end))?-radius$")
+MOTION_PROPS = re.compile(r"^(transition|animation)(-(duration|delay))?$")
+HEADING_SEL = re.compile(r"(^|[\s,>+~(])h[1-6]\b|title|heading|headline|display|hero|brand|logo", re.I)
+KEEP_FONT = re.compile(r"mono|code|courier|consolas|menlo|icon|awesome|material|symbol|emoji", re.I)
+FUNC_IN_VALUE = re.compile(r"\b(var|calc|clamp|min|max|env)\(", re.I)
+
+
+def token_values(tokens_css: Path) -> dict:
+    """space-md (px), radius-md (px), motion-duration-base (ms) as numbers, today's values."""
+    text = tokens_css.read_text(encoding="utf-8")
+    sem = text.split("@media")[0]          # ignore the reduced-motion overrides
+
+    def num(name, unit_re):
+        m = re.search(rf"--{name}:\s*(\d*\.?\d+)({unit_re})\s*;", sem)
+        if not m:
+            return None
+        v = float(m.group(1))
+        return v * 1000 if m.group(2) == "s" else v
+    return {"space": num("space-md", "px"), "radius": num("radius-md", "px"),
+            "motion": num("motion-duration-base", "ms|s"),
+            "fonts": bool(re.search(r"--font-body:", sem))}
+
+
+def selector_of(clean: str, pos: int) -> str:
+    brace = clean.rfind("{", 0, pos)
+    if brace < 0:
+        return ""
+    start = max(clean.rfind("}", 0, brace), clean.rfind("{", 0, brace), clean.rfind(";", 0, brace)) + 1
+    return clean[start:brace].strip()
+
+
+def ratio(token: str, value: float, base: float) -> str:
+    k = f"{value / base:.4f}".rstrip("0").rstrip(".")
+    return f"calc(var({token}) * {k})"
+
+
+def connect_values(text: str, tv: dict, cats: set):
+    """Return (new text, {category: count}) for fonts, spacing, radius and motion."""
+    clean = masked(text)
+    edits, counts = [], {c: 0 for c in ("fonts", "spacing", "radius", "motion")}
+    for m in DECL_RE.finditer(clean):
+        prop, vstart, vend = m.group(1).lower(), m.start(2), m.end(2)
+        nxt = re.search(r"[{};]", clean[vend:])
+        if nxt and nxt.group(0) == "{":
+            continue                                   # a selector such as a:hover
+        raw = text[vstart:vend]
+        if FUNC_IN_VALUE.search(raw):
+            continue                                   # already tokenised or computed
+        new = None
+        if prop == "font-family" and "fonts" in cats and tv["fonts"]:
+            v = raw.strip().lower()
+            if v and v not in ("inherit", "initial", "unset", "revert") and not KEEP_FONT.search(raw):
+                role = "heading" if HEADING_SEL.search(selector_of(clean, m.start())) else "body"
+                new = f"var(--font-{role})"
+                counts["fonts"] += 1
+        elif SPACING_PROPS.match(prop) and "spacing" in cats and tv["space"]:
+            def sp(x):
+                px = float(x.group(1)) * (16 if x.group(2) == "rem" else 1)
+                if abs(px) <= 2:
+                    return x.group(0)                  # hairlines stay
+                counts["spacing"] += 1
+                return ratio("--space-md", px, tv["space"])
+            new = LEN_RE.sub(sp, raw)
+        elif RADIUS_PROPS.match(prop) and "radius" in cats and tv["radius"]:
+            def rd(x):
+                px = float(x.group(1)) * (16 if x.group(2) == "rem" else 1)
+                if px <= 0 or px >= 100:
+                    return x.group(0)                  # square and pill shapes stay
+                counts["radius"] += 1
+                return ratio("--radius-md", px, tv["radius"])
+            new = LEN_RE.sub(rd, raw)
+        elif MOTION_PROPS.match(prop) and "motion" in cats and tv["motion"]:
+            def tm(x):
+                ms = float(x.group(1)) * (1000 if x.group(2) == "s" else 1)
+                if ms <= 0:
+                    return x.group(0)
+                counts["motion"] += 1
+                return ratio("--motion-duration-base", ms, tv["motion"])
+            new = TIME_RE.sub(tm, raw)
+        if new is not None and new != raw:
+            lead = len(raw) - len(raw.lstrip())
+            trail = len(raw) - len(raw.rstrip())
+            edits.append((vstart + lead, vend - trail, new.strip()))
+    if not edits:
+        return text, counts
+    out, pos = [], 0
+    for a, b, rep in edits:
+        out.append(text[pos:a])
+        out.append(rep)
+        pos = b
+    out.append(text[pos:])
+    return "".join(out), counts
+
+
 # ---------------------------------------------------------------- refresh the running app
 def _run(cmd, cwd=None):
     import subprocess
@@ -435,6 +542,7 @@ def main():
     ap.add_argument("--slug", help="design-system/<slug> when there are several")
     ap.add_argument("--entry", help="File that should load tokens.css (auto-detected)")
     ap.add_argument("--include-bw", action="store_true", help="Also connect pure #FFFFFF and #000000")
+    ap.add_argument("--skip", default="", help=f"Comma list of parts to leave alone: {','.join(CATEGORIES)}")
     ap.add_argument("--write", action="store_true", help="Actually write (default is a dry run)")
     ap.add_argument("--allow-dirty", action="store_true", help="Also change files with uncommitted changes")
     ap.add_argument("--json", action="store_true", help="Print the summary as JSON")
@@ -453,6 +561,8 @@ def main():
     if not tokens_css.is_file():
         die(f"{tokens_css} is missing; run studio.py --init-only first")
     tokens = load_tokens(ds_dir)
+    cats = set(CATEGORIES) - {c.strip() for c in args.skip.split(",") if c.strip()}
+    tv = token_values(tokens_css)
     state_path = ds_dir / "studio.json"
     state = json.loads(state_path.read_text(encoding="utf-8"))
     css_out = [(root / p).resolve() for p in state.get("css_out") or [] if isinstance(p, str)]
@@ -478,6 +588,7 @@ def main():
 
     # 3. plan file changes
     changes, skipped_dirty = {}, []
+    totals = {c: 0 for c in CATEGORIES}
     in_git = True
     try:
         git(root, "rev-parse", "--is-inside-work-tree")
@@ -485,14 +596,19 @@ def main():
         in_git = False
     for f in files:
         text = f.read_text(encoding="utf-8", errors="ignore")
-        new, n = replace_in(text, palette["colors"])
-        if not n:
+        new, n = replace_in(text, palette["colors"]) if "colors" in cats else (text, 0)
+        new, more = connect_values(new, tv, cats)
+        if not n and not any(more.values()):
             continue
+        n_all = n + sum(more.values())
         rel = f.relative_to(root).as_posix()
         if in_git and not args.allow_dirty and dirty(root, rel):
             skipped_dirty.append(rel)
             continue
-        changes[f] = (new, n)
+        changes[f] = (new, n_all)
+        totals["colors"] += n
+        for k, v in more.items():
+            totals[k] += v
 
     # 4. wiring: the app must load tokens.css (palette included) exactly once
     # match "<parent folder>/tokens.css" so another unrelated tokens.css does not count
@@ -517,6 +633,7 @@ def main():
         "families": roles,
         "unmapped_hue_groups": unmapped,
         "replacements": sum(n for _, n in changes.values()),
+        "by_part": totals,
         "files": sorted(((f.relative_to(root).as_posix(), n) for f, (_, n) in changes.items()),
                         key=lambda kv: -kv[1]),
         "skipped_dirty_files": skipped_dirty,
@@ -537,7 +654,8 @@ def main():
             print(f"  {r:12s} {info['colors']:4d} colors {info['uses']:5d} uses  {anc}")
         for g in unmapped:
             print(f"  (no free family) hue {g['hue']}: {', '.join(g['colors'][:6])}")
-        print(f"\n{summary['replacements']} replacements in {len(changes)} .css files")
+        print(f"\n{summary['replacements']} replacements in {len(changes)} .css files: "
+              + ", ".join(f"{k} {v}" for k, v in totals.items()))
         for rel, n in summary["files"][:15]:
             print(f"  {n:4d}  {rel}")
         if len(summary["files"]) > 15:

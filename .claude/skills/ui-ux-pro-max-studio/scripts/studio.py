@@ -252,6 +252,17 @@ class Studio:
             "/* Do not edit directly - modify tokens.json instead */",
             "/* Managed by ui-ux-pro-max-studio - edit in the studio or studio.json */",
         )
+        # Load the heading/body fonts, so var(--font-*) shows the studio's fonts in the app.
+        # @import must come before every rule, so it goes first.
+        typo = ds.get("typography") or {}
+        imp = (typo.get("css_import") or "").strip()
+        if not imp:
+            fams = [f for f in dict.fromkeys((typo.get("heading"), typo.get("body"))) if f]
+            if fams:
+                q = "&".join("family=" + f.replace(" ", "+") + ":wght@400;500;600;700" for f in fams)
+                imp = f"@import url('https://fonts.googleapis.com/css2?{q}&display=swap');"
+        if imp:
+            css = imp + "\n" + css
         d = state["dials"]
         css += (
             "\n/* === DIALS === */\n:root {\n"

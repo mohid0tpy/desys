@@ -23,7 +23,7 @@ SessionStart hook:
 | Command | What it does |
 |---------|--------------|
 | `/desys:studio [keywords] [--rtl] [--css-out PATH]` | Open the studio for the current project |
-| `/desys:connect [--include-bw] [--allow-dirty]` | **One step, no questions:** connect every hard-coded color in the app's CSS to the tokens, load `tokens.css` once, and make the running app show it (rebuilds a Docker service that serves a built copy). The app looks the same until you change a token |
+| `/desys:connect [--include-bw] [--allow-dirty] [--skip parts]` | **One step, no questions:** connect the app's CSS to every studio section (colors, fonts, spacing/density, corner radius, motion), load `tokens.css` once, and make the running app show it (rebuilds a Docker service that serves a built copy). Nothing but the fonts changes until you change a token |
 | `/desys:sync [change in words]` | The careful variant: previews every change and asks first; only swaps colors that you map by hand (`color-map.json`) |
 
 Typical flow: `/desys:studio` once, `/desys:connect` once, then change colors in the studio and
@@ -61,36 +61,50 @@ It opens `http://127.0.0.1:4545/` (local only). Options:
 
 `wire` and `apply` are dry runs without `--write`.
 
-## Connecting every color (`scripts/connect_tokens.py`, `/desys:connect`)
+## Connecting the whole app (`scripts/connect_tokens.py`, `/desys:connect`)
 
-Connects all hard-coded colors in the project's `.css` files (not only exact token matches)
-without changing the look:
+Connects every studio section to the project's `.css` files:
 
-1. Groups colors into families: primary, secondary, accent, destructive (by hue) and
+| Studio section | Token | What changes in the CSS | Looks the same today? |
+|----------------|-------|-------------------------|-----------------------|
+| Color palette | `--color-*` | every hex/rgb/rgba color becomes `var(--app-<family>-<n>)`, an offset from its family token (below) | yes |
+| Typography | `--font-heading`, `--font-body` | `font-family` becomes `var(--font-heading)` in headings (`h1`–`h6`, `title`, `hero`, `brand`, `logo`, …) and `var(--font-body)` elsewhere; monospace and icon fonts stay | no: the studio's fonts apply right away |
+| Density dial | `--space-md` | `padding`, `margin`, `gap` lengths become `calc(var(--space-md) * k)` | yes |
+| Shape | `--radius-md` | `border-radius` becomes `calc(var(--radius-md) * k)`; `50%` and pills (≥ 100px) stay | yes |
+| Motion dial | `--motion-duration-base` | `transition` / `animation` durations and delays become `calc(var(--motion-duration-base) * k)`; reduced-motion users get 0 | yes |
+
+`k` is the value divided by the token's value today, so nothing moves until the studio
+changes the token; then everything scales with it (density 9 halves the spacing, for
+example). `tokens.css` starts with the Google Fonts `@import` for the heading and body fonts,
+so they load wherever the file is loaded. Not connected: the variance dial (it is a layout
+choice) and direction (set `dir="rtl"` on `<html>`). `--skip fonts,motion` leaves parts alone.
+
+How colors are connected:
+
+1. Colors are grouped into families: primary, secondary, accent, destructive (by hue) and
    background, foreground (near-neutrals, by lightness). The app's main color of each family
    becomes its anchor.
-2. Writes each color as an offset from its family token, for example
+2. Each color is written as an offset from its family token, for example
    `--app-primary-3: hsl(from var(--color-primary) calc(h + 4) calc(s - 11) calc(l + 18))`.
    While the token equals the anchor the color is exactly the original; when the token
-   changes, the whole family follows.
-3. Replaces the colors in the stylesheets with `var(--app-<family>-<n>)` (alpha colors become
-   `rgb(from var(--app-…) r g b / 0.4)`).
-4. Appends this palette to every `tokens.css` copy, so the app loads **one** file. If
-   `studio.json` has no `css_out`, it creates a copy inside the app's source folder
-   (for example `src/styles/tokens.css`) and saves it as `css_out`.
-5. If nothing loads `tokens.css` yet, adds one line: `import './styles/tokens.css'` in the JS
-   entry (`src/main.*`, `src/index.*`, `app/layout.*`, `pages/_app.*`), or
+   changes, the whole family follows. Alpha colors become `rgb(from var(--app-…) r g b / 0.4)`.
+3. The palette is appended to every `tokens.css` copy, so the app loads **one** file. If
+   `studio.json` has no `css_out`, a copy is created inside the app's source folder (for
+   example `src/styles/tokens.css`) and saved as `css_out`.
+4. If nothing loads `tokens.css` yet, one line is added: `import './styles/tokens.css'` in the
+   JS entry (`src/main.*`, `src/index.*`, `app/layout.*`, `pages/_app.*`), or
    `@import "./tokens.css";` at the top of the global stylesheet (`src/index.css`,
    `app/globals.css`, `src/styles.css`, `css/style.css`, …). Otherwise it stops and says so;
    load the file once yourself (see the table below) and run it again.
 
-`design-system/<slug>/palette.json` keeps the families: change a color's `role`, or set it to
-`null` to leave the color alone, and run `/desys:connect` again. Re-running is idempotent and
-connects colors added since.
+`design-system/<slug>/palette.json` keeps the color families: change a color's `role`, or set
+it to `null` to leave the color alone, and run `/desys:connect` again. Re-running is
+idempotent (values that already use `var()`/`calc()` are skipped) and connects code added since.
 
-Left alone on purpose: selectors (`#fed {`), `url(...)`, strings, comments, pure white and
-black (unless `--include-bw`), colors in JS/TS (canvas and calculations cannot read CSS
-variables), and Sass/Less files (their color functions cannot take `var()`).
+Left alone on purpose: selectors (`#fed {`), `url(...)`, strings, comments, values that
+already use `var()`/`calc()`, hairlines (≤ 2px spacing), pure white and black (unless
+`--include-bw`), the `font` shorthand, styles in JS/TS (canvas and calculations cannot read
+CSS variables), and Sass/Less files (their functions cannot take `var()`).
 Safety: a dry run without `--write`; stops on main/master/develop and outside git; skips files
 with uncommitted changes unless `--allow-dirty`; never commits. Needs CSS relative color
 syntax: Chrome/Edge 119+, Safari 18+, Firefox 128+.
